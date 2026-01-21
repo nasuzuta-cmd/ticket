@@ -3,16 +3,36 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>指定時間で自動リダイレクト（JSON内蔵）</title>
+<title>指定時間で自動リダイレクト（リンク生成対応）</title>
 <style>
   body{font-family:system-ui,-apple-system,Segoe UI,Roboto,"ヒラギノ角ゴ ProN W3",Meiryo,sans-serif;padding:20px;max-width:900px;margin:auto;}
-  .info{margin-top:12px;padding:10px;background:#f4f4f4;border-radius:6px;}
+  .info,.box{margin-top:12px;padding:10px;background:#f4f4f4;border-radius:6px;}
   .count{font-weight:700;margin-top:6px;}
+  input{width:100%;padding:6px;margin-top:4px;}
+  .link{word-break:break-all;}
 </style>
 </head>
 <body>
 
-<h1>自動リダイレクト（JSONをHTML先頭に直書き）</h1>
+<h1>自動リダイレクト（リンク生成対応）</h1>
+
+<div class="box">
+  <h3>リンク生成</h3>
+  <label>
+    リダイレクトURL
+    <input type="text" id="inputUrl" placeholder="https://example.com">
+  </label>
+  <label>
+    指定時刻（JST）
+    <input type="datetime-local" id="inputTime">
+  </label>
+  <div class="info">
+    生成リンク：
+    <div class="link">
+      <a id="generatedLink" href="#" target="_blank">---</a>
+    </div>
+  </div>
+</div>
 
 <div class="info">
   <div>現在の設定：</div>
@@ -20,77 +40,71 @@
   <div class="count">残り時間：<span id="countdown">--:--:--</span></div>
 </div>
 
-<!-- ===============================
-     ★ 設定JSON（ここだけ編集）
-================================ -->
-<script type="application/json" id="config-json">
-{
-  "mode": "jst",
-  "url": "https://www.jleague-ticket.jp/sales/perform/2601313/001",
-  "datetime": "2026-01-17T17:42",
-  "openInNewTab": false
-}
-</script>
-
 <script>
 /* ===============================
-   JSONを読み込む
+   クエリ取得
 ================================ */
-const CONFIG = JSON.parse(
-  document.getElementById('config-json').textContent
-);
+const params = new URLSearchParams(location.search);
+const paramUrl  = params.get('url');
+const paramTime = params.get('time');
 
 /* ===============================
-   メイン処理
+   JSTパース
 ================================ */
-(function(){
+function parseJST(v){
+  const [d,t] = v.split('T');
+  const [y,m,day] = d.split('-').map(Number);
+  const [h,min] = t.split(':').map(Number);
+  return new Date(Date.UTC(y, m-1, day, h-9, min||0));
+}
+function formatJST(d){
+  return new Intl.DateTimeFormat('ja-JP',{
+    timeZone:'Asia/Tokyo',
+    year:'numeric',month:'2-digit',day:'2-digit',
+    hour:'2-digit',minute:'2-digit',second:'2-digit'
+  }).format(d);
+}
 
-  const showConfig = document.getElementById('showConfig');
-  const countdownEl = document.getElementById('countdown');
+/* ===============================
+   入力 → リンク生成
+================================ */
+const inputUrl  = document.getElementById('inputUrl');
+const inputTime = document.getElementById('inputTime');
+const genLink   = document.getElementById('generatedLink');
 
-  function parseJST(v){
-    const [d,t] = v.split('T');
-    const [y,m,day] = d.split('-').map(Number);
-    const [h,min] = t.split(':').map(Number);
-    return new Date(Date.UTC(y, m-1, day, h-9, min||0));
-  }
-
-  function formatJST(d){
-    return new Intl.DateTimeFormat('ja-JP',{
-      timeZone:'Asia/Tokyo',
-      year:'numeric',month:'2-digit',day:'2-digit',
-      hour:'2-digit',minute:'2-digit',second:'2-digit'
-    }).format(d);
-  }
-
-  if(!CONFIG.url || !CONFIG.datetime){
-    showConfig.innerHTML = '<b style="color:red">設定エラー</b>';
+function updateLink(){
+  if(!inputUrl.value || !inputTime.value){
+    genLink.textContent = '---';
+    genLink.removeAttribute('href');
     return;
   }
+  const base = 'https://nasuzuta-cmd.github.io/ticket/';
+  const link = `${base}?url=${encodeURIComponent(inputUrl.value)}&time=${inputTime.value}`;
+  genLink.href = link;
+  genLink.textContent = link;
+}
 
-  const target = CONFIG.mode === 'jst'
-    ? parseJST(CONFIG.datetime)
-    : new Date(CONFIG.datetime);
+inputUrl.addEventListener('input', updateLink);
+inputTime.addEventListener('input', updateLink);
+
+/* ===============================
+   リダイレクト処理
+================================ */
+if(paramUrl && paramTime){
+  const showConfig = document.getElementById('showConfig');
+  const countdownEl = document.getElementById('countdown');
+  const target = parseJST(paramTime);
 
   showConfig.innerHTML = `
-    モード: <b>${CONFIG.mode}</b><br>
-    URL: 
-    <b>
-      <a href="${CONFIG.url}" target="_blank" rel="noopener">
-        ${CONFIG.url}
-      </a>
-    </b><br>
-    指定時刻(JST): <b>${formatJST(target)}</b><br>
-    新しいタブ: <b>${CONFIG.openInNewTab ? 'はい' : 'いいえ'}</b>
+    URL: <b><a href="${paramUrl}" target="_blank">${paramUrl}</a></b><br>
+    指定時刻(JST): <b>${formatJST(target)}</b>
   `;
 
   function tick(){
     const diff = target - Date.now();
     if(diff <= 0){
       countdownEl.textContent = '00:00:00';
-      CONFIG.openInNewTab
-        ? window.open(CONFIG.url,'_blank')
-        : location.href = CONFIG.url;
+      location.href = paramUrl;
       clearInterval(timer);
       return;
     }
@@ -105,8 +119,7 @@ const CONFIG = JSON.parse(
 
   tick();
   const timer = setInterval(tick,1000);
-
-})();
+}
 </script>
 
 </body>
